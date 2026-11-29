@@ -25,6 +25,6 @@
 
 ## 下载与构建
 
-- **发布附件**包括 OMEN MUX 应用和驱动、HPIPC4Audio HAL，以及 SHA-256 校验清单。HAL 需与 SimpleHDA/AppleHDADmicBridge 配套。 [现有 v0.1.1 历史附件](https://github.com/sourire0/omen8-macos/releases/tag/v0.1.1)（0.3.6 build 11、双烤与 CPU 复测资料仍在本地待审，尚未发布）
+- **发布附件**包括 OMEN MUX 应用和驱动、HPIPC4Audio HAL，以及 SHA-256 校验清单。HAL 需与 SimpleHDA/AppleHDADmicBridge 配套。 [现有 v0.1.1 历史附件](https://github.com/sourire0/omen8-macos/releases/tag/v0.1.1)（0.3.6 build 11 源码及本次验证资料已同步到 main；尚未作为新的 Release 附件发布）
 - **源码与补丁**包括 [OMEN MUX](src/omen-mux)、[Alder Lake HWP 策略插件](src/hwp-policy)、[DMIC 内核桥与 HAL](src/dmic-bridge)及 [WhateverXe 和 SimpleHDA 补丁](patches)。AppleHDA 原版载荷、SOF 固件及其他外部依赖按构建说明准备。 [构建与部署](docs/build.md)
 - **EFI 参考**包含 [配置片段](efi/OMEN8-reference.plist)、[51E8 注入](efi/OmenI2C-51E8.kext/Contents/Info.plist)及 [USB 映射](efi/UTBMap.kext/Contents/Info.plist)。配置片段需合并到同版 OpenCore 配置、填入自己的机器标识并完成校验后使用。
