@@ -19,12 +19,12 @@
 | RTX 3060 | NullMoth 3.0 的 NVRM、NVRMFB、NVRMAGDC、NVAccel、NMXAudio。曾实测独显直连驱动内屏。 | 按上游安装清单同步系统组件与 EFI 参数。分别验证混合、直连、内外屏与睡眠。早期偶发的黑屏仍缺故障现场证据。 [3060 与图形依赖](docs/engineering.md#系统图形组件信任和-rtx-3060) |
 | 扬声器与内建麦克风 | AppleALC 为 ALC245 提供模拟输出。SimpleHDA 1.2.0 将 AppleHDADmicBridge 嵌入 AppleHDA 路线，配合 SOF IPC4 和独立 HPIPC4Audio HAL。已确认输入电平、QuickTime 回放与 Siri。 | 在新版 SimpleHDA 原作者包内复核六处集成改动，并让内核桥、固件/拓扑、DMA 生命周期与 HAL ABI 配套。实测反复开关录音。 [音频维护](docs/engineering.md#4-音频与麦克风) · [集成补丁](patches/SimpleHDA-OMEN-DMIC.patch) |
 | 触控板、USB 与联网 | VoodooI2C 加本机 51E8 注入，USBToolBox 加本机端口图，Intel AX211 与蓝牙使用配套驱动。 | 检查驱动父子依赖、单一 VoodooInput、USB 映射及目标 macOS 版本。分别测试睡醒后的输入和连接。 [外围驱动维护](docs/engineering.md#5-输入usb网络蓝牙和基础-kext) |
-| OMEN MUX | 应用 0.2.6、驱动 0.1.9。通过 HP WMI 读写混合/直连模式、性能档和风扇，并展示温度与负载。 | 新 BIOS 和机型先用只读变体验证方法与读回值。更新请求或 IORegistry 属性时同步 app 与 kext；切换后重启验证面板归属。 [MUX 实现与维护](docs/engineering.md#7-omen-mux-固件控制项目) |
+| OMEN MUX 与 CPU 策略 | 当前实机应用 0.3.6、MuxProbe 0.1.10、OmenHwpProbe 0.1.7。新增档位记忆/登录恢复服务、性能档 P 核自动选频与“≥98°C 连续15秒暂停、低于98°C恢复”的续档保护；平衡/低温档使用系统选频。 | 先读 [11 月 29 日待审变更和双烤记录](docs/changes-and-validation-2026-11-29.md)，再按 [MUX 实现与维护](docs/engineering.md#7-omen-mux-固件控制项目) 升级。版本适用于已验证的本机机型，其他机型必须重新验收。
 
 [逐组件维修与升级手册](docs/engineering.md)覆盖当前 EFI 的 55 个配置项，注明来源、版本、是否有本机源码差异、升级文件与验收办法。
 
 ## 下载与构建
 
-- **发布附件**包括 OMEN MUX 应用和驱动、HPIPC4Audio HAL，以及 SHA-256 校验清单。HAL 需与 SimpleHDA/AppleHDADmicBridge 配套。 [下载 v0.1.1](https://github.com/sourire0/omen8-macos/releases/tag/v0.1.1)
-- **源码与补丁**包括 [OMEN MUX](src/omen-mux)、[DMIC 内核桥与 HAL](src/dmic-bridge)及 [WhateverXe 和 SimpleHDA 补丁](patches)。AppleHDA 原版载荷、SOF 固件及其他外部依赖按构建说明准备。 [构建与部署](docs/build.md)
+- **发布附件**包括 OMEN MUX 应用和驱动、HPIPC4Audio HAL，以及 SHA-256 校验清单。HAL 需与 SimpleHDA/AppleHDADmicBridge 配套。 [现有 v0.1.1 历史附件](https://github.com/sourire0/omen8-macos/releases/tag/v0.1.1)（0.3.6 build 11、双烤与 CPU 复测资料仍在本地待审，尚未发布）
+- **源码与补丁**包括 [OMEN MUX](src/omen-mux)、[Alder Lake HWP 策略插件](src/hwp-policy)、[DMIC 内核桥与 HAL](src/dmic-bridge)及 [WhateverXe 和 SimpleHDA 补丁](patches)。AppleHDA 原版载荷、SOF 固件及其他外部依赖按构建说明准备。 [构建与部署](docs/build.md)
 - **EFI 参考**包含 [配置片段](efi/OMEN8-reference.plist)、[51E8 注入](efi/OmenI2C-51E8.kext/Contents/Info.plist)及 [USB 映射](efi/UTBMap.kext/Contents/Info.plist)。配置片段需合并到同版 OpenCore 配置、填入自己的机器标识并完成校验后使用。

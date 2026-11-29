@@ -14,7 +14,18 @@ codesign --verify --deep --strict 'build/switch/OMEN MUX.app'
 codesign --verify --strict build/switch/OmenMuxProbe.kext
 ```
 
-复制应用到 Applications；驱动放到测试 EFI 的 OC/Kexts，并按 EFI 片段登记 OpenCore 的 Kernel/Add。重启并确认 `kmutil showloaded | grep OmenMuxProbe`。应用包中的 `Contents/MacOS/omen-mux` 支持 `status`、`firmware` 和 `metrics`。移除时先重启到已知可用的配置，再停用 kext。构建产物使用 ad hoc 签名。
+复制应用到 Applications；驱动放到测试 EFI 的 OC/Kexts，并按 EFI 片段登记 OpenCore 的 Kernel/Add。重启并确认 `kmutil showloaded | grep OmenMuxProbe`。应用包中的 `Contents/MacOS/omen-mux` 支持状态、固件、指标和控制命令。0.3.6（build 11）还构建 `omen-profile-service` helper、`ProfileService.swift` 和温度保护逻辑；发布部署需要分别安装/卸载用户级无界面 LaunchAgent，并保留用户选择的最近确认档位。OMEN MUX 窗口本身不加入登录启动项。系统免密授权只允许两条固定 HWP sysctl 命令；不要打包带账户名的授权文件，也不要扩大为通配命令。移除时先重启到已知可用配置，再停用 kext。构建产物使用 ad hoc 签名。
+
+## HWP 频率策略插件
+
+`src/hwp-policy/VERSION` 当前为 0.1.7，Lilu 插件源码基于上游 HybridPM。需要匹配的 `MacKernelSDK` 与 Lilu 源码/DEBUG kext 可通过构建脚本参数传入；公开仓库不附这些第三方 SDK 或已安装机器的 EFI。
+
+```sh
+cd src/hwp-policy/kernel/HybridPM
+python3 build.py --sdk /path/to/MacKernelSDK --lilu /path/to/Lilu.kext
+```
+
+产物在 `src/hwp-policy/build/HybridPM/`。在任何其他机型上启用前先核对 CPUID、P/E 核布局、XCPM 符号/patch 命中和 MSR 安全守卫。此插件改变的是 P 核 HWP 请求行为；不要同时启用另一套对同一 HWP/XCPM 路径的修复。
 
 ## DMIC 与 SimpleHDA 1.2.0
 

@@ -1,11 +1,13 @@
 import SwiftUI
 import AppKit
 import IOKit
+import IOKit.ps
+import Darwin
 
 @main
 struct OmenMuxApp: App {
     var body: some Scene {
-        WindowGroup("OMEN MUX") { MuxWindow() }
+        Window("OMEN MUX", id: "main") { MuxWindow() }
             .defaultSize(width: 795, height: 520)
             .windowResizability(.contentMinSize)
     }
@@ -31,7 +33,14 @@ struct MuxWindow: View {
     @State private var fanAvailable = false
     @State private var fanMode: UInt8?
     @State private var profile: UInt8?
+    @State private var gamingProfileSubmitted = false
     @State private var profileWritable = false
+    @State private var autonomous: Bool?
+    @State private var onACPower = false
+    @State private var cpuTemperature: UInt8?
+    @State private var highTemperatureSince: ContinuousClock.Instant?
+    @State private var lastTemperatureSample: ContinuousClock.Instant?
+    @State private var renewalPausedForTemperature = false
     @State private var working = false
     @State private var restartPrompt = false
     @State private var pendingMode: UInt8?
@@ -69,10 +78,11 @@ struct MuxWindow: View {
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
                     controlCard("性能模式", icon: "gauge.with.dots.needle.67percent",
-                                status: profile.flatMap { $0 <= 2 ? ["性能", "平衡", "低温"][Int($0)] : nil } ?? "暂无读数") {
-                        modeButton("性能", selected: profile == 0) { request("performance", action: "profile") }
-                        modeButton("平衡", selected: profile == 1) { request("balanced", action: "profile") }
-                        modeButton("低温", selected: profile == 2) { request("cool", action: "profile") }
+                                status: profileStatus) {
+                        modeButton("性能", selected: profile == 0) { selectProfile("performance") }
+                            .disabled(autonomous == nil)
+                        modeButton("平衡", selected: profile == 1) { selectProfile("balanced") }
+                        modeButton("低温", selected: profile == 2) { selectProfile("cool") }
                     }
                     .disabled(!profileWritable || profile.map { $0 > 2 } != false || working)
 
@@ -198,12 +208,25 @@ struct MuxWindow: View {
     }
 
     private func refreshControls() {
+        if let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() {
+            let supply = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue() as String?
+            onACPower = supply == kIOPMACPowerKey
+        } else {
+            onACPower = false
+        }
+        var value: Int32 = 0
+        var size = MemoryLayout.size(ofValue: value)
+        let status = sysctlbyname("debug.omen_hwp.autonomous", &value, &size, nil, 0)
+        autonomous = status == 0 && size == MemoryLayout<Int32>.size ? value != 0 : nil
+
         let service = findMuxService()
         guard service != IO_OBJECT_NULL else {
             fanAvailable = false
             fanMode = nil
             profile = nil
+            gamingProfileSubmitted = false
             profileWritable = false
+            cpuTemperature = nil
             return
         }
         defer { IOObjectRelease(service) }
@@ -213,8 +236,70 @@ struct MuxWindow: View {
         }
         fanAvailable = property("OmenFanControlEnabled") as? Bool == true
         fanMode = (property("OmenFanMaxState") as? NSNumber)?.uint8Value
-        profile = (property("OmenPerformanceRaw") as? NSNumber)?.uint8Value
+        let legacyProfile = (property("OmenPerformanceRaw") as? NSNumber)?.uint8Value
+        let lastGamingRequest = (property("OmenGamingProfileLastAccepted") as? NSNumber)?.uint8Value
+        gamingProfileSubmitted = legacyProfile != 2 && (lastGamingRequest == 0x30 || lastGamingRequest == 0x31)
+        profile = gamingProfileSubmitted ? (lastGamingRequest == 0x31 ? 0 : 1) : legacyProfile
         profileWritable = property("OmenPerformanceControlEnabled") as? Bool == true
+        cpuTemperature = (property("OmenCPUPackageTemperature") as? NSNumber)?.uint8Value
+        updateRenewalTemperatureState()
+    }
+
+    private func updateRenewalTemperatureState() {
+        let now = ContinuousClock.now
+        guard let cpuTemperature, cpuTemperature > 0 else {
+            highTemperatureSince = nil
+            lastTemperatureSample = nil
+            return
+        }
+        if let lastTemperatureSample,
+           lastTemperatureSample.duration(to: now) > .seconds(3) {
+            highTemperatureSince = nil
+        }
+        lastTemperatureSample = now
+        if cpuTemperature >= PerformanceRenewal.temperatureLimit {
+            highTemperatureSince = highTemperatureSince ?? now
+            if let highTemperatureSince,
+               highTemperatureSince.duration(to: now) >= PerformanceRenewal.temperaturePauseDelay {
+                renewalPausedForTemperature = true
+            }
+        } else {
+            highTemperatureSince = nil
+            renewalPausedForTemperature = false
+        }
+    }
+
+    private var profileStatus: String {
+        guard let profile, profile <= 2 else { return "暂无读数" }
+        let name = ["性能", "平衡", "低温"][Int(profile)]
+        let policy = autonomous == true ? "P 核自动选频" : "系统选频"
+        guard autonomous != nil else { return name + " · 选频控制不可用" }
+        guard profile == 0, autonomous == true else {
+            return name + " · " + policy
+        }
+        guard profileWritable, gamingProfileSubmitted else { return policy + "\n固件续档不可用" }
+        if !onACPower { return policy + "\n续档暂停，等待外接电源" }
+        guard let cpuTemperature, cpuTemperature > 0 else { return policy + "\n续档暂停，等待读取温度" }
+        if renewalPausedForTemperature {
+            return policy + "\n续档暂停，低于 \(PerformanceRenewal.temperatureLimit)°C 恢复"
+        }
+        if cpuTemperature >= PerformanceRenewal.temperatureLimit {
+            return policy + "\n≥98°C 连续 15 秒后暂停续档"
+        }
+        return policy + "\n由后台每 90 秒续档"
+    }
+
+    private func selectProfile(_ target: String) {
+        guard !working, let executable = Bundle.main.url(forAuxiliaryExecutable: "omen-profile-service") else { return }
+        working = true
+        Task {
+            let result = await Task.detached {
+                Self.run(executable, arguments: ["--select", target])
+            }.value
+            refreshControls()
+            working = false
+            feedback = result.output
+        }
     }
 
     private func request(_ target: String, action: String = "set") {

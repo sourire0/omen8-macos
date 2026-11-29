@@ -15,7 +15,7 @@
 | Xe 核显 | 早期从低显存无加速推进至 Metal 2。最终用 WhateverXe 0.8.2 本机面板和端口补丁配套系统图形组件，运行态可见 Xe 驱动 1080p 内屏。亮度、外屏和睡眠仍应按版本分别复测。 |
 | RTX 3060 | NullMoth 3.0 驱动已加载，核显启动时也能列出 RTX Metal 4。OMEN MUX 交接另记录了独显直连驱动内屏的实测。历史上进度条后黑屏有鼠标，并且故障时段缺该次直连启动日志，根因待定位。 |
 | 扬声器与 DMIC | AppleALC + SimpleHDA 提供模拟输出。独立 HPIPC4 PCI 路线出现控制器争用，后改为 AppleHDA 单一所有权、嵌入子服务和配套 HAL。SimpleHDA 1.2.0 后用户确认电平、QuickTime 和 Siri 恢复。长期稳定性、跨系统升级另验。 |
-| OMEN MUX | 应用 0.2.6、EFI 驱动 0.1.9。交接已实测混合/直连切换、性能三档、风扇全速和恢复自动、CPU/GPU/温度/双风扇监控。低温档与 Windows ECO 的功耗、风扇曲线是否相同尚未测量。 |
+| OMEN MUX 与 HWP | 2026-11-29 实机状态：应用 0.3.6、MuxProbe 0.1.10、OmenHwpProbe 0.1.7。性能档使用 P 核自动选频并有 98°C 续档保护；平衡/低温档交还系统选频。档位保存在用户偏好，后台无界面服务登录时恢复；MUX 主窗口未设为登录启动。 |
 
 ## 2. OpenCore、UEFI 和启动配置
 
@@ -153,17 +153,29 @@ RTX 黑屏专项记录为 11 月 23 日晚，日志只保留了 20:27 后切回 
 
 ## 7. OMEN MUX 固件控制项目
 
-已安装应用为 `/Applications/OMEN MUX.app` 0.2.6，盘上 EFI 为 `Kexts/OmenMuxProbe.kext` 0.1.9。本轮运行态查询未列出 OmenMuxProbe，因此本节实测结论引用 MUX 交接，盘上 0.1.9 需从目标盘启动后再次核对。源码在 `src/omen-mux/`。参考了 HP OMEN SDK、本机 Windows OMEN Gaming Hub 模块和 Linux HP WMI；本项目独立实现了 IOKit ACPI 调用及 SwiftUI 前端。 [HP SDK](https://gaminghub.omen.com/documents/static/ReleaseNotes/index.html?theme=white) · [Linux HP WMI](https://github.com/torvalds/linux/blob/master/drivers/platform/x86/hp/hp-wmi.c)
+2026-11-29 实机运行版本为 OMEN MUX 0.3.6（build 11）、`OmenMuxProbe.kext` 0.1.10。源码在 `src/omen-mux/`。当前 DGPU MUX 固件模式字节为 `0x01`（独显直连），应用偏好保存的档位为性能。完整变更和双烤结果见 [2026-11-29 记录](changes-and-validation-2026-11-29.md)。
 
 | 文件 | 实现与本机实测 | 升级要点 |
 | --- | --- | --- |
-| `OmenMuxProbe.cpp`、`Info.plist` | 从 `PNP0C14` 的 `_WDG` 按 HP WMI GUID 找到方法，本机为 WMAA。MUX `0x52`，性能 `0x4C` 写后读回，风扇数量/转速/全速状态/写入分别为 `0x10/0x11/0x26/0x27`。串行访问固件。仅接受指定模式和风扇请求。 | 换 BIOS/机型先构建 `read-only`，验证 GUID、方法、档位编码、风扇数量以及读回。切换只在对应板型和固件验证后启用。升级 kext 后重启，从正确测试盘核对运行版本。 |
-| `MuxService.swift`、`main.swift` | 客户端筛选有 `OmenMuxMethod` 的 IOKit 服务。CLI 提供 `status`、`firmware`、`metrics` 和控制接口。 | IORegistry 属性名、值和控制 ABI 变更时同步驱动、CLI 和 UI。确认普通用户下读写以及多同名 ACPI 服务过滤。 |
-| `MuxWindow.swift`、`AppInfo.plist` | 固件接受图形模式后提示立即或稍后重启，重启后由实际面板归属确认。稍后重启不会撤销已提交的模式。 | 纯 UI 升级可独立替换 app。若固件操作、CLI 协议或属性变化则配套升级。验证取消弹窗、待重启状态、系统重启授权和固件读回。 |
-| `Metrics.swift`、`SMCTemperature.swift` 和驱动采样 | Mach CPU/VM、IOAccelerator PerformanceStatistics；驱动按 CPUID 和型号守卫读取封装温度 MSR `0x1B1/0x1A2`，应用留 SMC 后备。 | 核对目标 GPU 的统计键、传感器缺失状态和 CPU 能力守卫。验证两路风扇和温度确实刷新，驱动轮询和 UI 更新互不阻塞。 |
-| `build.sh` | 应用内置 CLI，有 `read-only` 和 `switch` 变体，构建产物 ad hoc 签名。 | 编译后验目标架构、版本和签名。普通用户进程能调用驱动暴露的固定控制项，审查权限边界及允许值。 |
+| `OmenMuxProbe.cpp`、`Info.plist` | WMI `_WDG`/WMAA 命令；读 MUX、性能和风扇状态。0.1.10 增加 Intel Alder Lake Host Bridge 与 HP 8A13 子系统守卫、性能控制读回和固件返回码。 | 变更 EFI/固件前先以只读方式验证 WMI GUID、方法、命令和读回；写路径限定已核对设备 ID。重启后确认实际加载版本。 |
+| `MuxService.swift`、`main.swift` | 命令行提供状态、固件、指标、显卡模式、风扇和性能档控制。 | IORegistry 属性/API 改动时同步 app、helper 和 kext。检查状态码与固件写后读回。 |
+| `MuxWindow.swift`、`ProfileControl.swift` | 0.3.6 性能面板按固件读数显示档位与 HWP 状态；`omen-profile-service` helper 执行档位切换，保护并串行化变更，成功后才保存最后确认档位。 | UI 与 helper 协议、状态 ABI 要共同更新。保留用户偏好与系统服务安装/卸载说明。 |
+| `ProfileService.swift`、`PerformanceRenewal.swift` | 后台服务周期检查已保存档位；性能档在 AC 供电且温度有效时每 90 秒续写。温度连续 ≥98°C 达 15 秒后暂停，低于 98°C 立即恢复并清零计时；采样间断超过约 3 秒会重置连续计时。 | 阈值、轮询间隔和固件命令变更时同步 UI 状态提示、保护逻辑和测试说明。避免因缺温度读数继续续档。 |
+| `Metrics.swift`、`SMCTemperature.swift` | 读取 CPU/GPU/风扇指标与 CPU 封装温度，并保留适用的 SMC 后备读数。 | 核对型号能力守卫、传感器缺失状态和 GPU 统计键；传感器不可读时不要伪造 0°C。 |
+| `build.sh`、`AppInfo.plist` | 构建读写版/只读版 kext、CLI、SwiftUI 窗口和 helper；当前应用最低系统版本 26.0，目标架构 x86_64。 | 使用 Xcode/Kernel SDK，复核每个 helper、签名与目标版本。源代码本身不包含个人授权规则。 |
 
-实测三档编码为 `0x00/0x01/0x02`，风扇全速标志 `0 → 1` 时曾从约 2409/2220 升至 5500/5719 RPM，恢复自动后回落。验证 MUX 时核对下次启动后的主屏归属；仅看到两个 GPU 或看到「已提交」都不足以确认固件切换成功。构建与部署见 [构建说明](build.md)。
+### 系统服务和权限策略
+
+- `LastConfirmedPerformanceProfile` 记录最近一次固件确认的性能档。用户级 `local.omen.ProfileService` LaunchAgent 在登录时运行不显示窗口的恢复服务；OMEN MUX 图形应用没有加入登录启动。
+- 性能档切换时，helper 先调整 `debug.omen_hwp.autonomous` 再调用 MUX 驱动；失败则尝试回退频率策略。系统 NOPASSWD 授权仅放行 `sysctl -w debug.omen_hwp.autonomous=0/1` 两条固定操作并使用 `NOSETENV`。发布的部署说明不能扩大为任意 `sysctl`、shell 或全命令免密。
+- 固件性能写入由 `OmenMuxProbe` 的固定 IOKit 控制路径完成，app 不应通过 shell 拼接任意固件命令。
+- 当前实际选项：性能 = 固件性能档 + P 核自主 HWP；平衡/低温 = 关闭该自主选频开关，由 macOS/XCPM 选择频率。HWP 只作用于识别出的 P 核，E 核继续按系统/硬件策略工作。
+
+## 7A. Alder Lake HWP 自动选频策略
+
+本机 `OmenHwpProbe` 0.1.7（源码目录 `src/hwp-policy/`）基于 [yusufklncc/intel-gpu-macos-driver 中 HybridPM 的 MIT 源码](https://github.com/yusufklncc/intel-gpu-macos-driver)，并保留 Lilu 许可文件。它从 P/E core CPUID 类型识别处理器，在 P 核的 XCPM HWP 请求路径转换比例单位；运行时的 `debug.omen_hwp.autonomous` 只解除 P 核 HWP desired 请求，让硬件在约束范围内自主选频。切回系统选频时恢复保存的 desired 值。E 核不使用这项 P 核自动选频机制。
+
+对照微基准约 45 W 封装功耗时，B 自动选频阶段吞吐比 A1/A2 系统选频均值约高 6.8%，能效约高 6.68%；但 B 的 P 核采样中位频率低于 A1/A2，且每阶段仅 10–15 秒，存在吞吐与频率采样不一致，需重复测试，不应外推为普遍提升。长时双烤时 P/E 核平均频率分别约 4.178/3.109 GHz，CPU 包均功耗约 80.27 W。HWP 数据采样使用 `read_hwp_soak.py`；RAPL 限值是配置值，不等于实测功耗。更新该插件时先对照原作者同版源码，复核 CPUID 拓扑、HWP 请求 MSR、XCPM patch 路由、sysctl 权限边界和 Lilu ABI，再跑性能/温度/待机验收。
 
 ## 8. 仍在盘内的备用或历史组件
 

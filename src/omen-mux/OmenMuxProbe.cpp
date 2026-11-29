@@ -47,7 +47,8 @@ class OmenMuxProbe : public IOService {
     IOReturn query(IOACPIPlatformDevice *device, UInt32 operation, UInt8 input, UInt8 *mode,
                    UInt32 command = 0x52, UInt32 inputLength = 4,
                    unsigned responseOffset = 0, bool reportMux = true,
-                   UInt8 *nextByte = nullptr, UInt32 selector = 2);
+                   UInt8 *nextByte = nullptr, UInt32 selector = 2,
+                   UInt8 secondInput = 0, UInt32 *firmwareResult = nullptr);
     void readMux(IOACPIPlatformDevice *device, const OSData *descriptors);
 public:
     bool start(IOService *provider) override;
@@ -200,7 +201,8 @@ void OmenMuxProbe::sampleTelemetry(OSObject *owner, IOTimerEventSource *timer)
 
 IOReturn OmenMuxProbe::query(IOACPIPlatformDevice *device, UInt32 operation,
                            UInt8 input, UInt8 *mode, UInt32 command, UInt32 inputLength,
-                           unsigned responseOffset, bool reportMux, UInt8 *nextByte, UInt32 selector)
+                           unsigned responseOffset, bool reportMux, UInt8 *nextByte, UInt32 selector,
+                           UInt8 secondInput, UInt32 *firmwareResult)
 {
     struct {
         UInt32 signature;
@@ -208,7 +210,7 @@ IOReturn OmenMuxProbe::query(IOACPIPlatformDevice *device, UInt32 operation,
         UInt32 query;
         UInt32 inputLength;
         UInt8 data[128];
-    } request{0x55434553, operation, command, inputLength, {input}};
+    } request{0x55434553, operation, command, inputLength, {input, secondInput}};
 
     OSObject *arguments[] = {
         OSNumber::withNumber(UInt64{0}, 32), // WMI instance
@@ -228,6 +230,7 @@ IOReturn OmenMuxProbe::query(IOACPIPlatformDevice *device, UInt32 operation,
                     const auto *bytes = static_cast<const UInt8 *>(data->getBytesNoCopy());
                     UInt32 firmwareStatus;
                     memcpy(&firmwareStatus, bytes + 4, sizeof(firmwareStatus));
+                    if (firmwareResult) *firmwareResult = firmwareStatus;
                     if (reportMux) setProperty(mode ? "OmenMuxFirmwareStatus" : "OmenMuxWriteFirmwareStatus",
                                 firmwareStatus, 32);
                     if (firmwareStatus == 0) {
@@ -273,10 +276,65 @@ void OmenMuxProbe::free()
 }
 
 #ifndef OMEN_MUX_READ_ONLY
+// Require the exact Alder Lake host bridge and HP OMEN 8A13 subsystem
+// confirmed on this machine before issuing the gaming profile command.
+static bool pciPropertyEquals(IOService *device, const char *name, UInt32 expected)
+{
+    auto *data = OSDynamicCast(OSData, device->getProperty(name));
+    return data && data->getLength() == sizeof(expected) &&
+        memcmp(data->getBytesNoCopy(), &expected, sizeof(expected)) == 0;
+}
+
+static bool isOmen8A13()
+{
+    auto *devices = IOService::getMatchingServices(IOService::serviceMatching("IOPCIDevice"));
+    if (!devices)
+        return false;
+    bool matched = false;
+    while (auto *object = devices->getNextObject()) {
+        auto *host = OSDynamicCast(IOService, object);
+        if (host && pciPropertyEquals(host, "class-code", 0x060000U) &&
+            pciPropertyEquals(host, "vendor-id", 0x8086U) &&
+            pciPropertyEquals(host, "device-id", 0x4621U) &&
+            pciPropertyEquals(host, "subsystem-vendor-id", 0x103cU) &&
+            pciPropertyEquals(host, "subsystem-id", 0x8a13U)) {
+            matched = true;
+            break;
+        }
+    }
+    devices->release();
+    return matched;
+}
+
 IOReturn OmenMuxProbe::setProperties(OSObject *properties)
 {
     auto *dictionary = OSDynamicCast(OSDictionary, properties);
     if (dictionary && dictionary->getCount() == 1) {
+        auto *gaming = OSDynamicCast(OSNumber, dictionary->getObject("OmenGamingProfileTarget"));
+        if (gaming) {
+            const auto requested = gaming->unsigned64BitValue();
+            if (requested > 1)
+                return kIOReturnBadArgument;
+            auto *device = OSDynamicCast(IOACPIPlatformDevice, getProvider());
+            if (!device || !muxLock || !muxMethod[0])
+                return kIOReturnNotReady;
+            if (!isOmen8A13())
+                return kIOReturnUnsupported;
+
+            // HPWMI_GM command 0x1A. The Linux HP WMI driver sends two bytes:
+            // 0xff followed by the OMEN V1 gaming mode (0x30/0x31).
+            const UInt8 mode = requested == 0 ? 0x31 : 0x30;
+            UInt32 firmwareResult = 0xffffffffU;
+            IOLockLock(muxLock);
+            auto outcome = query(device, 0x20008, 0xff, nullptr, 0x1a, 2, 0, false,
+                nullptr, 1, mode, &firmwareResult);
+            setProperty("OmenGamingProfileStatus", static_cast<UInt32>(outcome), 32);
+            setProperty("OmenGamingProfileFirmwareResult", firmwareResult, 32);
+            if (outcome == kIOReturnSuccess)
+                setProperty("OmenGamingProfileLastAccepted", mode, 8);
+            IOLockUnlock(muxLock);
+            return outcome;
+        }
         auto *profile = OSDynamicCast(OSNumber, dictionary->getObject("OmenPerformanceTarget"));
         if (profile) {
             const auto requested = profile->unsigned64BitValue();

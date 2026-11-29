@@ -29,7 +29,9 @@ if [ -f assets/AppIcon.icns ]; then
   cp assets/AppIcon.icns "$app/Contents/Resources/"
 fi
 cp "$output/omen-mux" "$app/Contents/MacOS/"
-xcrun swiftc -parse-as-library -warnings-as-errors -o "$app/Contents/MacOS/MuxWindow" MuxWindow.swift MuxService.swift Metrics.swift SMCTemperature.swift
+xcrun swiftc -parse-as-library -warnings-as-errors -o "$app/Contents/MacOS/MuxWindow" MuxWindow.swift PerformanceRenewal.swift MuxService.swift Metrics.swift SMCTemperature.swift
+xcrun swiftc -parse-as-library -warnings-as-errors -o "$app/Contents/MacOS/omen-profile-service" ProfileService.swift ProfileControl.swift PerformanceRenewal.swift MuxService.swift
+codesign --force --sign - "$app/Contents/MacOS/omen-profile-service"
 codesign --force --sign - "$app/Contents/MacOS/omen-mux"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
