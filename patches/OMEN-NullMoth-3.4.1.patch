@@ -1,0 +1,144 @@
+--- a/kexts/NVRM/nvrm_off.h
++++ b/kexts/NVRM/nvrm_off.h
+@@ -59,6 +59,37 @@
+     return now;
+ }
+ 
++// OMEN 8A13: latch the preference once, before any display probes attach.
++// Unknown values or missing integrated graphics leave normal probing intact.
++#include <libkern/c++/OSData.h>
++#include <libkern/c++/OSBoolean.h>
++static inline bool omenXeOnly(IORegistryEntry *options)
++{
++    IORegistryEntry *root = IORegistryEntry::getRegistryRoot();
++    if (!root) return false;
++    const char *key = "omen-xe-active-v1";
++    if (OSObject *v = root->copyProperty(key)) {
++        const bool active = v == kOSBooleanTrue;
++        v->release();
++        return active;
++    }
++    OSObject *o = options->copyProperty("omen-xe-mode");
++    OSData *data = OSDynamicCast(OSData, o);
++    bool active = data && data->isEqualTo("XE1", 3);
++    if (o) o->release();
++    if (active) {
++        IORegistryEntry *igpu = IORegistryEntry::fromPath("/PC00@0/IGPU@2", gIODTPlane);
++        OSObject *id = igpu ? igpu->copyProperty("device-id") : nullptr;
++        OSData *dev = OSDynamicCast(OSData, id);
++        const UInt32 xe = 0x46a6;
++        active = dev && dev->isEqualTo(&xe, sizeof(xe));
++        if (id) id->release();
++        if (igpu) igpu->release();
++    }
++    root->setProperty(key, active ? kOSBooleanTrue : kOSBooleanFalse);
++    return active;
++}
++
+ static inline bool nvrm_driver_off(void)
+ {
+     char arg[8];
+@@ -67,6 +98,7 @@
+     IORegistryEntry *options = IORegistryEntry::fromPath("/options", gIODTPlane);
+     if (!options)
+         return false;  // NVRAM not published yet: the boot-arg alone decides, as before
++    if (omenXeOnly(options)) { options->release(); return true; }
+     OSObject *flag = options->copyProperty("nullmoth-remove");
+     const bool guard = nvrm_guard_latched(nvrm_guard_starts(options) >= NVRM_GUARD_LIMIT);
+     options->release();
+--- a/kexts/NVRMFB/nvrm_off.h
++++ b/kexts/NVRMFB/nvrm_off.h
+@@ -136,6 +136,37 @@
+     return now;
+ }
+ 
++// OMEN 8A13: latch the preference once, before any display probes attach.
++// Unknown values or missing integrated graphics leave normal probing intact.
++#include <libkern/c++/OSData.h>
++#include <libkern/c++/OSBoolean.h>
++static inline bool omenXeOnly(IORegistryEntry *options)
++{
++    IORegistryEntry *root = IORegistryEntry::getRegistryRoot();
++    if (!root) return false;
++    const char *key = "omen-xe-active-v1";
++    if (OSObject *v = root->copyProperty(key)) {
++        const bool active = v == kOSBooleanTrue;
++        v->release();
++        return active;
++    }
++    OSObject *o = options->copyProperty("omen-xe-mode");
++    OSData *data = OSDynamicCast(OSData, o);
++    bool active = data && data->isEqualTo("XE1", 3);
++    if (o) o->release();
++    if (active) {
++        IORegistryEntry *igpu = IORegistryEntry::fromPath("/PC00@0/IGPU@2", gIODTPlane);
++        OSObject *id = igpu ? igpu->copyProperty("device-id") : nullptr;
++        OSData *dev = OSDynamicCast(OSData, id);
++        const UInt32 xe = 0x46a6;
++        active = dev && dev->isEqualTo(&xe, sizeof(xe));
++        if (id) id->release();
++        if (igpu) igpu->release();
++    }
++    root->setProperty(key, active ? kOSBooleanTrue : kOSBooleanFalse);
++    return active;
++}
++
+ static inline bool nvrm_driver_off(void)
+ {
+     char arg[8];
+@@ -144,6 +175,7 @@
+     IORegistryEntry *options = IORegistryEntry::fromPath("/options", gIODTPlane);
+     if (!options)
+         return false;  // NVRAM not published yet: the boot-arg alone decides, as before
++    if (omenXeOnly(options)) { options->release(); return true; }
+     OSObject *flag = options->copyProperty("nullmoth-remove");
+     const bool guard = nvrm_guard_latched(nvrm_guard_starts(options) >= NVRM_GUARD_LIMIT);
+     options->release();
+--- a/kexts/NVRMAGDC/nvrm_off.h
++++ b/kexts/NVRMAGDC/nvrm_off.h
+@@ -8,6 +8,37 @@
+ #include <IOKit/IODeviceTreeSupport.h>
+ #include <pexpert/pexpert.h>
+ 
++// OMEN 8A13: latch the preference once, before any display probes attach.
++// Unknown values or missing integrated graphics leave normal probing intact.
++#include <libkern/c++/OSData.h>
++#include <libkern/c++/OSBoolean.h>
++static inline bool omenXeOnly(IORegistryEntry *options)
++{
++    IORegistryEntry *root = IORegistryEntry::getRegistryRoot();
++    if (!root) return false;
++    const char *key = "omen-xe-active-v1";
++    if (OSObject *v = root->copyProperty(key)) {
++        const bool active = v == kOSBooleanTrue;
++        v->release();
++        return active;
++    }
++    OSObject *o = options->copyProperty("omen-xe-mode");
++    OSData *data = OSDynamicCast(OSData, o);
++    bool active = data && data->isEqualTo("XE1", 3);
++    if (o) o->release();
++    if (active) {
++        IORegistryEntry *igpu = IORegistryEntry::fromPath("/PC00@0/IGPU@2", gIODTPlane);
++        OSObject *id = igpu ? igpu->copyProperty("device-id") : nullptr;
++        OSData *dev = OSDynamicCast(OSData, id);
++        const UInt32 xe = 0x46a6;
++        active = dev && dev->isEqualTo(&xe, sizeof(xe));
++        if (id) id->release();
++        if (igpu) igpu->release();
++    }
++    root->setProperty(key, active ? kOSBooleanTrue : kOSBooleanFalse);
++    return active;
++}
++
+ static inline bool nvrm_driver_off(void)
+ {
+     char arg[8];
+@@ -16,6 +47,7 @@
+     IORegistryEntry *options = IORegistryEntry::fromPath("/options", gIODTPlane);
+     if (!options)
+         return false;  // NVRAM not published yet: the boot-arg alone decides, as before
++    if (omenXeOnly(options)) { options->release(); return true; }
+     OSObject *flag = options->copyProperty("nullmoth-remove");
+     options->release();
+     if (!flag)

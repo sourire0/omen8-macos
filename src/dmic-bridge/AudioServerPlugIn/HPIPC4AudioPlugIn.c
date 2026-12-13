@@ -164,6 +164,7 @@ static const UInt32							kDevice_RingBufferSize			= 16384;
 static const UInt32 kDmicInputLatencyFrames = (DMIC_AUDIO_BRIDGE_SAMPLE_RATE / 1000U) * 64U;
 static const UInt32 kDmicInputSafetyOffsetFrames = 512U;
 static Float64								gDevice_HostTicksPerFrame		= 0.0;
+static UInt64 gDevice_TimeSeed = 1;
 static UInt64								gDevice_NumberTimeStamps		= 0;
 static Float64								gDevice_AnchorSampleTime		= 0.0;
 static UInt64								gDevice_AnchorHostTime			= 0;
@@ -455,7 +456,9 @@ static OSStatus	NullAudio_Initialize(AudioServerPlugInDriverRef inDriver, AudioS
 	mach_timebase_info(&theTimeBaseInfo);
 	Float64 theHostClockFrequency = (Float64)theTimeBaseInfo.denom / (Float64)theTimeBaseInfo.numer;
 	theHostClockFrequency *= 1000000000.0;
+	pthread_mutex_lock(&gDevice_IOMutex);
 	gDevice_HostTicksPerFrame = theHostClockFrequency / gDevice_SampleRate;
+	pthread_mutex_unlock(&gDevice_IOMutex);
 	
 Done:
 	return theAnswer;
@@ -574,7 +577,9 @@ static OSStatus	NullAudio_PerformDeviceConfigurationChange(AudioServerPlugInDriv
 	mach_timebase_info(&theTimeBaseInfo);
 	Float64 theHostClockFrequency = (Float64)theTimeBaseInfo.denom / (Float64)theTimeBaseInfo.numer;
 	theHostClockFrequency *= 1000000000.0;
+	pthread_mutex_lock(&gDevice_IOMutex);
 	gDevice_HostTicksPerFrame = theHostClockFrequency / gDevice_SampleRate;
+	pthread_mutex_unlock(&gDevice_IOMutex);
 
 	//	unlock the state mutex
 	pthread_mutex_unlock(&gPlugIn_StateMutex);
@@ -876,6 +881,7 @@ Done:
 
 static Boolean	NullAudio_HasPlugInProperty(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID, pid_t inClientProcessID, const AudioObjectPropertyAddress* inAddress)
 {
+	#pragma unused(inClientProcessID)
 	//	This method returns whether or not the plug-in object has the given property.
 	
 	//	declare the local variables
@@ -4164,9 +4170,12 @@ static OSStatus	NullAudio_StartIO(AudioServerPlugInDriverRef inDriver, AudioObje
             theAnswer = kAudioHardwareNotRunningError;
         } else {
             gDevice_IOIsRunning = 1;
+            pthread_mutex_lock(&gDevice_IOMutex);
+            ++gDevice_TimeSeed;
             gDevice_NumberTimeStamps = 0;
             gDevice_AnchorSampleTime = 0;
             gDevice_AnchorHostTime = mach_absolute_time();
+            pthread_mutex_unlock(&gDevice_IOMutex);
         }
     } else {
         ++gDevice_IOIsRunning;
@@ -4226,8 +4235,7 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 	OSStatus theAnswer = 0;
 	UInt64 theCurrentHostTime;
 	Float64 theHostTicksPerRingBuffer;
-	Float64 theHostTickOffset;
-	UInt64 theNextHostTime;
+
 	
 	//	check the arguments
 	FailWithAction(inDriver != gAudioServerPlugInDriverRef, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_GetZeroTimeStamp: bad driver reference");
@@ -4239,21 +4247,17 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 	//	get the current host time
 	theCurrentHostTime = mach_absolute_time();
 	
-	//	calculate the next host time
-	theHostTicksPerRingBuffer = gDevice_HostTicksPerFrame * ((Float64)kDevice_RingBufferSize);
-	theHostTickOffset = ((Float64)(gDevice_NumberTimeStamps + 1)) * theHostTicksPerRingBuffer;
-	theNextHostTime = gDevice_AnchorHostTime + ((UInt64)theHostTickOffset);
-	
-	//	go to the next time if the next host time is less than the current time
-	if(theNextHostTime <= theCurrentHostTime)
-	{
-		++gDevice_NumberTimeStamps;
+	// Catch up after delayed callbacks without iterating over missed periods.
+	theHostTicksPerRingBuffer = gDevice_HostTicksPerFrame * kDevice_RingBufferSize;
+	if (theHostTicksPerRingBuffer >= 1.0 && theCurrentHostTime >= gDevice_AnchorHostTime) {
+		const UInt64 elapsed = theCurrentHostTime - gDevice_AnchorHostTime;
+		const UInt64 periods = (UInt64)(elapsed / theHostTicksPerRingBuffer);
+		if (periods > gDevice_NumberTimeStamps)
+			gDevice_NumberTimeStamps = periods;
 	}
-	
-	//	set the return values
-	*outSampleTime = gDevice_NumberTimeStamps * kDevice_RingBufferSize;
-	*outHostTime = gDevice_AnchorHostTime + (((Float64)gDevice_NumberTimeStamps) * theHostTicksPerRingBuffer);
-	*outSeed = 1;
+	*outSampleTime = (Float64)gDevice_NumberTimeStamps * kDevice_RingBufferSize;
+	*outHostTime = gDevice_AnchorHostTime + (UInt64)(gDevice_NumberTimeStamps * theHostTicksPerRingBuffer);
+	*outSeed = gDevice_TimeSeed;
 	
 	//	unlock the state lock
 	pthread_mutex_unlock(&gDevice_IOMutex);

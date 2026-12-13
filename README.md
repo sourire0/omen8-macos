@@ -1,5 +1,7 @@
 # HP OMEN 8 macOS 移植与修复
 
+**[v0.2.0 下载](https://github.com/sourire0/omen8-macos/releases/tag/v0.2.0)** · [修复说明与升级方法](docs/v0.2.0.md) · EFI 为脱敏增量，不能直接覆盖整盘。以下旧版记录供对照。
+
 本仓库记录如何从 Windows 用 **NullMoth 1401** 构建初始 OpenCore EFI，再逐步完成 HP OMEN 8 的图形、输入、音频和固件控制适配。实机为 HP OMEN 16-b1xxx（暗影精灵 8）、Core i5-12500H、Iris Xe、RTX 3060 Laptop、1920×1080 内屏，主要验证基线为 **macOS Tahoe 26.7.3（25G342）x86_64**。其他 BIOS、子型号和 macOS 构建需重新验收。 [Apple 软件许可](https://www.apple.com/legal/sla/)
 
 ## 从 Windows 开始

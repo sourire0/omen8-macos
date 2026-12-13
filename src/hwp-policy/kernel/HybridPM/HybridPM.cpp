@@ -158,10 +158,14 @@ SYSCTL_INT(_debug_omen_hwp, OID_AUTO, route, CTLFLAG_RD, &routeStatus, 0,
 struct AutoState {
     bool enabled;
     uint8_t desired;
+    uint8_t max;
+    uint8_t epp;
 };
 static AutoState autoState[64];
 static int autoSetting;
 static constexpr uint64_t DesiredMask = 0xff0000ULL;
+static constexpr uint64_t MaximumMask = 0xff00ULL;
+static constexpr uint64_t EppMask = 0xff000000ULL;
 
 static void writeRequest(uint64_t value) {
     asm volatile("wrmsr" : : "c"(0x774), "a"((uint32_t)value), "d"((uint32_t)(value >> 32)));
@@ -180,13 +184,20 @@ static void setAutoOnCpu(void *context) {
     uint64_t adjusted;
     if (next) {
         state.desired = (request >> 16) & 0xff;
-        adjusted = request & ~DesiredMask;
+        state.max = (request >> 8) & 0xff;
+        state.epp = (request >> 24) & 0xff;
+        const uint64_t highest = rdmsr64(0x771) & 0xff;
+        adjusted = (request & ~(DesiredMask | MaximumMask | EppMask)) |
+                   (highest << 8);
     } else {
-        const uint64_t max = (request >> 8) & 0xff;
         const uint64_t min = request & 0xff;
         const uint64_t bounded = state.desired < min ? min : state.desired;
-        const uint64_t desired = state.desired == 0 ? 0 : (bounded <= max ? bounded : max);
-        adjusted = (request & ~DesiredMask) | (desired << 16);
+        const uint64_t restoreMax = state.max == 0 ? ((request >> 8) & 0xff) : state.max;
+        const uint64_t desired = state.desired == 0 ? 0 :
+            (bounded <= restoreMax ? bounded : restoreMax);
+        adjusted = (request & ~(DesiredMask | MaximumMask | EppMask)) |
+                   (restoreMax << 8) | (static_cast<uint64_t>(state.epp) << 24) |
+                   (desired << 16);
     }
     state.enabled = next;
     if (adjusted != request) writeRequest(adjusted);
@@ -221,20 +232,22 @@ static uint64_t correctRequest(uint64_t ratio, uint64_t a1, uint64_t a2, uint64_
     const uint32_t highest = rdmsr64(0x771) & 0xff;
     const uint32_t maxRatio = (request >> 8) & 0xff;
     const uint32_t desiredRatio = (request >> 16) & 0xff;
-    if (!maxRatio || highest <= maxRatio) return result;
+    const int index = cpuNumber();
+    const bool autonomous = index >= 0 && index < 64 && autoState[index].enabled;
+    if (!maxRatio || (highest <= maxRatio && !autonomous)) return result;
 
     const auto convert = [highest](uint32_t value) -> uint64_t {
         const uint32_t hwp = (value * 100000 + 78741 / 2) / 78741;
         return hwp < highest ? hwp : highest;
     };
-    const uint64_t max = convert(maxRatio);
+    const uint64_t max = autonomous ? highest : convert(maxRatio);
     if (max < (request & 0xff)) return result;
-    const uint64_t desired = desiredRatio ? convert(desiredRatio < maxRatio ? desiredRatio : maxRatio) : 0;
+    const uint64_t desired = autonomous ? 0 :
+        (desiredRatio ? convert(desiredRatio < maxRatio ? desiredRatio : maxRatio) : 0);
     uint64_t adjusted = (request & ~0xffff00ULL) | (max << 8) | (desired << 16);
-    const int index = cpuNumber();
-    if (index >= 0 && index < 64 && autoState[index].enabled) {
-        autoState[index].desired = static_cast<uint8_t>(desired);
-        adjusted &= ~DesiredMask;
+    if (autonomous) {
+        adjusted &= ~(DesiredMask | EppMask);
+        adjusted |= highest << 8;
     }
     if (adjusted != request) writeRequest(adjusted);
     return result;

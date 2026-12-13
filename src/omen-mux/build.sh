@@ -20,7 +20,7 @@ plutil -lint "$bundle/Info.plist"
 file "$bundle/MacOS/OmenMuxProbe"
 codesign --force --sign - "$kext"
 codesign --verify --strict "$kext"
-xcrun swiftc -warnings-as-errors -o "$output/omen-mux" main.swift MuxService.swift Metrics.swift SMCTemperature.swift
+xcrun swiftc -warnings-as-errors -o "$output/omen-mux" main.swift XeMode.swift MuxService.swift Metrics.swift SMCTemperature.swift
 app="$output/OMEN MUX.app"
 mkdir -p "$app/Contents/MacOS"
 cp AppInfo.plist "$app/Contents/Info.plist"
@@ -29,8 +29,8 @@ if [ -f assets/AppIcon.icns ]; then
   cp assets/AppIcon.icns "$app/Contents/Resources/"
 fi
 cp "$output/omen-mux" "$app/Contents/MacOS/"
-xcrun swiftc -parse-as-library -warnings-as-errors -o "$app/Contents/MacOS/MuxWindow" MuxWindow.swift PerformanceRenewal.swift MuxService.swift Metrics.swift SMCTemperature.swift
-xcrun swiftc -parse-as-library -warnings-as-errors -o "$app/Contents/MacOS/omen-profile-service" ProfileService.swift ProfileControl.swift PerformanceRenewal.swift MuxService.swift
+xcrun swiftc -parse-as-library -warnings-as-errors -o "$app/Contents/MacOS/MuxWindow" MuxWindow.swift XeMode.swift PerformanceRenewal.swift MuxService.swift Metrics.swift SMCTemperature.swift
+xcrun swiftc -parse-as-library -warnings-as-errors -o "$app/Contents/MacOS/omen-profile-service" ProfileService.swift XeMode.swift ProfileControl.swift PerformanceRenewal.swift MuxService.swift
 codesign --force --sign - "$app/Contents/MacOS/omen-profile-service"
 codesign --force --sign - "$app/Contents/MacOS/omen-mux"
 codesign --force --sign - "$app"

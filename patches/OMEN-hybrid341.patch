@@ -1,0 +1,58 @@
+--- a/kexts/NVRM/accel/nvrm-accel.cpp
++++ b/kexts/NVRM/accel/nvrm-accel.cpp
+@@ -140,6 +140,8 @@
+ static SInt64 gCntFlatHeld;
+ static struct nmh_flat gFlat[5];
+ static int gNmHybridP2P = 0;   // boot-arg nmhybridp2p (nm_hybrid_p2p.h): 0 off, 1 known-good host bridges, 2 forced; default off
++// 0x100 enables only the NVMTL process policy. Never pass this bit to scanout/DMA.
++static int gOmenHybridPolicy = 0;
+ static int gNmHybrid = 0;   // boot-arg nmhybrid (nm_hybrid.h): 0 off, 1 copy, 2 import; default off
+ #ifdef NMX_ACCEL
+ SYSCTL_INT(_debug, OID_AUTO, nmxaccel_headless, CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_KERN, &gNvHeadless, 0,
+@@ -581,6 +583,10 @@
+                 if (me->fRegLock) IOLockUnlock(me->fRegLock);
+                 return;
+             }
++            if (other && !gNmHybrid && !gNvAccelArmed && !nvaccelMultiGpu()) {
++                gOmenHybridPolicy = 0x100;
++                me->setProperty("OmenHybridPolicyOnly",kOSBooleanTrue);
++            }
+             me->setProperty("MetalPluginName", me->fMetalPlugin);
+             me->setProperty("NVAccelHeadless", kOSBooleanTrue);
+             gNvHeadless = 1;
+@@ -685,6 +691,8 @@
+     void onCountGrewLocked() {
+         deliverModeChange();
+         gNvAccelArmed = 1;
++        gOmenHybridPolicy = gNmHybrid;
++        removeProperty("OmenHybridPolicyOnly");
+         if (fMetalPlugin && !getProperty("MetalPluginName")) {
+             setProperty("MetalPluginName", fMetalPlugin);
+             ALOG("  MetalPluginName restored -- a NEW process that asks Metal for this accelerator "
+@@ -1147,6 +1155,7 @@
+ 
+     virtual void stop(IOService *provider) APPLE_KEXT_OVERRIDE {
+         ALOG("stop");
++        gOmenHybridPolicy = gNmHybrid;
+         stopTemperature();
+         stopUtilization();
+         gAccelTab.remove(this, nvaccelMultiGpu());   // a no-op without nvmultigpu=1
+@@ -1715,8 +1724,8 @@
+ NVACCEL_CNT(nvaccel_iop_flip_refused, gCntIopFlipNo[7],   "copied because the framebuffer refused the flip");
+ static SInt64 gCntIopUnwritten, gCntIopCopyUnwritten;
+ // hybrid laptops (nm_hybrid.h): boot-arg nmhybrid, default off
+-SYSCTL_INT(_debug, OID_AUTO, nmhybrid, CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_KERN, &gNmHybrid, 0,
+-           "hybrid laptop path: 0 off, 1 copy changed pixels to the other GPU's panel, 2 scan out the composited surface in place");
++SYSCTL_INT(_debug, OID_AUTO, nmhybrid, CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_KERN, &gOmenHybridPolicy, 0,
++           "hybrid laptop path: 256 policy only, 0 off, 1 copy changed pixels to the other GPU's panel, 2 scan out the composited surface in place");
+ NVACCEL_CNT(nmhybrid_owned,        gCntHyOwned,        "hybrid: frames written into the panel driver's own buffers and flipped to");
+ NVACCEL_CNT(nmhybrid_dma,          gCntHyDma,          "hybrid: frames the copy engine wrote straight into the panel driver's buffers");
+ NVACCEL_CNT(nmhybrid_dma_timeouts, gCntHyDmaTimeout,   "hybrid: copy-engine frames that timed out (buffer quarantined)");
+@@ -1900,6 +1909,7 @@
+     sysctl_register_oid(&sysctl__debug_nvaccel_iop_ok_h2);      sysctl_register_oid(&sysctl__debug_nvaccel_iop_ok_h3);
+     { int lv = 0; const int present = PE_parse_boot_argn("nmhybrid", &lv, sizeof lv);
+       gNmHybrid = nmh_level_parse(present, lv);
++      gOmenHybridPolicy = gNmHybrid;
+       if (present) ALOG("hybrid: switch level %d (boot-arg nmhybrid=%d)%s", gNmHybrid, lv, gNmHybrid ? "" : " -- not 1 or 2, so OFF"); }
+     { int pv = 0; const int present = PE_parse_boot_argn("nmhybridp2p", &pv, sizeof pv);
+       gNmHybridP2P = nmp_parse(present, pv);

@@ -1,0 +1,25 @@
+# OMEN: default leaves Metal device selection to the application.
+mode nvidia
+igpu MuxWindow
+igpu Finder
+igpu SystemUIServer
+igpu ControlCenter
+igpu System Settings
+igpu Dock
+igpu NotificationCenter
+igpu ChatGPT
+igpu WeChat
+igpu QQMusic
+igpu wpsoffice
+igpu BaiduNetdisk
+igpu Notes
+igpu TextEdit
+igpu Preview
+igpu Calendar
+igpu Mail
+igpu Calculator
+igpu Safari
+igpu Google Chrome
+igpu Google Chrome Helper (GPU)
+igpu Google Chrome Helper
+igpu Google Chrome Helper (Renderer)
