@@ -264,7 +264,6 @@ private:
 	// Intel PCH CGCTL bits (default 0x003F01FF; override with s0ixhdacg=<mask>)
 	// and PGCTL (ADSPPGD=0, LSRMD=1) in PCI config space during Deep Idle clears
 	// those gates and restores the saved values before AppleHDAController wakes.
-	bool omenGate {false};
 	uint32_t hdaCgMask {0};
 	IOPCIDevice *hdaDev {nullptr};
 	UInt8 hdaPmCap {0};

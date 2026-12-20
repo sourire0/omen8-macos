@@ -366,9 +366,8 @@ bool S0ixStandby::start(IOService *provider)
 	gpuProbe = bootArg("-s0ixgpuprobe");
 	gpuReset = !bootArg("-s0ixnogpureset");
 	gpuResetForced = bootArg("-s0ixgpureset");
-	wifiPM = bootArg("-s0ixwifipm") || getProperty("EnableWifiSleepPM") == kOSBooleanTrue;
-	omenGate = getProperty("OmenHDAGate") == kOSBooleanTrue;
-	hdaCgMask = (bootArg("-s0ixhdapm") || getProperty("EnableHDASleepPM") == kOSBooleanTrue) ? 0x00FB09FFu : 0u;
+	wifiPM = bootArg("-s0ixwifipm");
+	hdaCgMask = bootArg("-s0ixhdapm") ? 0x00FB09FFu : 0u;
 	ishPM = bootArg("-s0ixishpm");
 	solPM = !bootArg("-s0ixnosold3");   // on by default since 0.5.15
 	lanS0ix = bootArg("-s0ixlans0ix");
@@ -377,7 +376,7 @@ bool S0ixStandby::start(IOService *provider)
 	lanPhyReach = bootArg("-s0ixlanphyreach");
 	lanPM = bootArg("-s0ixlanpm") || lanS0ix;
 	lpssPM = bootArg("-s0ixlpssd3");
-	pciDump = bootArg("-s0ixpcidump") || getProperty("OmenPCIReport") == kOSBooleanTrue;
+	pciDump = bootArg("-s0ixpcidump");
 	l12Enabled = bootArg("-s0ixl12");
 	l12ClkPM = l12Enabled && bootArg("-s0ixclkpm");
 	{ uint32_t m = 0; if (PE_parse_boot_argn("s0ixltrignore", &m, sizeof(m))) ltrIgnoreMask = m; }
@@ -1283,12 +1282,7 @@ void S0ixStandby::hdaSleep()
 	hdaCgSaved = hdaCgAfter = hdaDev->configRead32(0x48);
 	// PCI config space remains writable in D3hot: clear PGCTL.ADSPPGD (b2),
 	// set PGCTL.LSRMD (b4), and restore Intel PCH CGCTL clock-gating bits.
-	// HP 8A13 test only. Respect explicit overrides and restore the saved value on wake.
-    if (hdaPgSaved == 0xffffffffu || hdaCgSaved == 0xffffffffu) return;
-    const bool gate = !hdaPgSet && hdaDid == 0x51c8 && (hdaPmSleep & 3u) == 3u &&
-        hdaPgSaved == 0x1bu && hdaCgSaved == 0 && hdaDev->configRead32(0x2c) == 0x8a13103cu &&
-        omenGate;
-    const uint32_t wantPg = gate ? 0u : hdaPgSet ? hdaPgValue : ((hdaPgSaved & ~(1u << 2)) | (1u << 4));
+	const uint32_t wantPg = hdaPgSet ? hdaPgValue : ((hdaPgSaved & ~(1u << 2)) | (1u << 4));
 	const uint32_t wantCg = hdaCgSaved | hdaCgMask;
 	if (wantPg != hdaPgSaved) hdaDev->configWrite32(0x44, wantPg);
 	if (wantCg != hdaCgSaved) hdaDev->configWrite32(0x48, wantCg);

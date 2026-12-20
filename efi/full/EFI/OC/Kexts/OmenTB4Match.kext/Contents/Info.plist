@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>local.omen.TB4Match</string>
+	<key>CFBundleName</key>
+	<string>OmenTB4Match</string>
+	<key>CFBundlePackageType</key>
+	<string>KEXT</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.1</string>
+	<key>IOKitPersonalities</key>
+	<dict>
+		<key>OMEN Alder Lake NHI</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>com.apple.driver.AppleThunderboltNHI</string>
+			<key>IOClass</key>
+			<string>AppleThunderboltHALType4</string>
+			<key>IOPCIClassMatch</key>
+			<string>0x0c034000&amp;0xffffff00</string>
+			<key>IOPCIPrimaryMatch</key>
+			<string>0x463e8086 0x8a178086</string>
+			<key>IOPCITunnelCompatible</key>
+			<true/>
+			<key>IOPCIUseDeviceMapper</key>
+			<true/>
+			<key>IOProviderClass</key>
+			<string>IOPCIDevice</string>
+			<key>IONameMatch</key>
+			<array>
+				<string>pci8086,463e</string>
+				<string>pci8086,8a17</string>
+				<string>TDM0</string>
+			</array>
+			<key>IOProbeScore</key>
+			<integer>1000</integer>
+		</dict>
+	</dict>
+	<key>OSBundleLibraries</key>
+	<dict>
+		<key>com.apple.driver.AppleThunderboltNHI</key>
+		<string>1.0.0</string>
+	</dict>
+	<key>OSBundleRequired</key>
+	<string>Root</string>
+</dict>
+</plist>
