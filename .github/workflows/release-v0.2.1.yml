@@ -1,0 +1,46 @@
+name: Publish OMEN v0.2.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v0.2.1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify EFI and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          root=pathlib.Path('efi')
+          for name,sha in json.loads((root/'SHA256.json').read_text()).items():
+              assert hashlib.sha256((root/name).read_bytes()).hexdigest()==sha,name
+          PY
+          mkdir -p "$RUNNER_TEMP/assets"
+          (cd efi/full && zip -qry "$RUNNER_TEMP/assets/OMEN8-EFI-v0.2.1.zip" EFI)
+          zip -qry "$RUNNER_TEMP/assets/OMEN8-Components-v0.2.1.zip" components/current src patches docs/2026-12-20-update.md
+          (cd "$RUNNER_TEMP/assets" && sha256sum *.zip > SHA256SUMS.txt)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          ## OMEN 8 修复更新
+          - WhateverXe 0.9.0 本机适配，内屏启动花屏修复。
+          - Intel 8087:463E 原生 USB4 路径，系统识别两个端口及微固件 1.89.0。
+          - 恢复简洁启动菜单，保留电池、睡眠、音频和 OMEN MUX 配套修复。
+          - 完整脱敏 OpenCore EFI、配套组件及源码补丁见附件。
+
+          使用前请填入自己的 SMBIOS 标识，保留 Windows EFI 并先用恢复 U 盘测试。公开包移除了 Windows 启动数据库，调整了扫描策略。雷电外设传输及热插拔仍需实测。
+
+          详细说明 https://github.com/sourire0/omen8-macos/blob/main/docs/2026-12-20-update.md
+          EOF
+          gh release create v0.2.1 --target "$GITHUB_SHA" --title "OMEN 8 v0.2.1 · Xe 0.9.0 / USB4 / EFI" --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/assets/*
